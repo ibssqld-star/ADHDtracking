@@ -2500,7 +2500,7 @@ function viewSettings(id) {
     <div class="f" style="margin-bottom:8px">How much to show</div>
     <div class="seg" style="margin-bottom:16px">${[['gentle', 'Gentle'], ['full', 'Full']].map(([k, l]) => `<button type="button" class="${(s.overwhelm || 'gentle') === k ? 'on' : ''}" data-act="w-view" data-val="${k}" aria-pressed="${(s.overwhelm || 'gentle') === k}">${l}</button>`).join('')}</div>
     <div class="f" style="margin-bottom:8px">Text style</div>
-    <div class="fontpick">${[['lexend', 'Lexend', "'Lexend',sans-serif"], ['atkinson', 'Atkinson', "'Atkinson Hyperlegible',sans-serif"], ['system', 'Your phone’s font', 'system-ui,sans-serif']].map(([k, l, ff]) => `<button type="button" class="${(s.font || 'lexend') === k ? 'on' : ''}" data-act="font" data-val="${k}" aria-pressed="${(s.font || 'lexend') === k}" style="font-family:${ff}"><b>${l}</b><span>Coastline Builders · 0491 570 006 · $3,520.00</span></button>`).join('')}</div>
+    <div class="fontpick">${[['lexend', 'Lexend', "'Lexend',sans-serif"], ['atkinson', 'Atkinson', "'Atkinson Hyperlegible',sans-serif"], ['system', 'Your phone’s font', 'system-ui,sans-serif']].map(([k, l, ff]) => `<button type="button" class="${(s.font || 'lexend') === k ? 'on' : ''}" data-act="font" data-val="${k}" aria-pressed="${(s.font || 'lexend') === k}" style="font-family:${ff}"><b>${l}</b><span>Coastline Builders · 04xx xxx xxx · $3,520.00</span></button>`).join('')}</div>
     <div class="f" style="margin-bottom:8px">Look</div>
     <div class="seg" style="margin-bottom:16px">${[['clean', 'HUD glass (easiest to read)'], ['hud', 'Arcade (more effects)']].map(([k, l]) => `<button type="button" class="${(s.look || 'clean') === k ? 'on' : ''}" data-act="look" data-val="${k}" aria-pressed="${(s.look || 'clean') === k}">${l}</button>`).join('')}</div>
     <div class="row">
@@ -3498,16 +3498,16 @@ async function clientLink(d) {
 function loadExamples() {
   S = structuredClone(DEFAULT);
   S.example = true;
-  Object.assign(S.settings, { businessName: 'Smith Plumbing Pty Ltd', tradingName: 'Smithy’s Plumbing', abn: '51824753556', licence: 'QBCC 1234567', phone: '0491 570 006', email: 'jobs@smithy.example', address: '12 Wrench St\nBrisbane QLD 4000', accountName: 'Smith Plumbing Pty Ltd', bsb: '064000', accountNumber: '12345678', payId: 'jobs@smithy.example' });
+  Object.assign(S.settings, { businessName: 'Smith Plumbing Pty Ltd', tradingName: 'Smithy’s Plumbing', abn: '51824753556', licence: 'QBCC 1234567', phone: '04xx xxx xxx', email: 'jobs@smithy.example', address: '12 Wrench St\nBrisbane QLD 4000', accountName: 'Smith Plumbing Pty Ltd', bsb: '000-000', accountNumber: '00000000', payId: 'jobs@smithy.example' });
   const it = (kind, desc, price, unit, gst = true) => S.items.push({ id: uid(), kind, desc, price, unit, gst });
   it('job', 'Hot water system replacement', '1850.00', 'lot'); it('job', 'Clear blocked drain (jet)', '260.00', 'lot'); it('job', 'Replace tap washers', '120.00', 'lot'); it('job', 'Install dishwasher', '220.00', 'lot');
   it('labour', 'After-hours labour', '140.00', 'hr'); it('labour', 'Apprentice labour', '55.00', 'hr');
   it('material', 'Mixer tap (standard)', '189.00', 'ea'); it('material', 'Copper pipe 15mm', '18.00', 'm'); it('material', 'PVC fittings', '25.00', 'lot');
   it('fee', 'Call-out fee', '120.00', 'ea'); it('fee', 'Drain camera inspection', '180.00', 'ea'); it('fee', 'Council permit fee', '85.00', 'ea', false);
   const mk = (name, contact, email, address, phone) => { const c = { id: uid(), name, contact, email, phone, address, abn: '' }; S.clients.push(c); return c.id; };
-  const jane = mk('Jane Citizen', '', 'jane@example.com', '5 Gum Tree Rd\nPaddington QLD 4064', '0491 570 156');
-  const bld = mk('Coastline Builders', 'Mick Rogers', 'accounts@coastline.example', '88 Esplanade\nRedcliffe QLD 4020', '0491 570 157');
-  const tom = mk('Tom Nguyen', '', 'tom@example.com', '3 Banksia Ct\nSunnybank QLD 4109', '0491 570 158');
+  const jane = mk('Jane Citizen', '', 'jane@example.com', '5 Gum Tree Rd\nPaddington QLD 4064', '04xx xxx xxx');
+  const bld = mk('Coastline Builders', 'Mick Rogers', 'accounts@coastline.example', '88 Esplanade\nRedcliffe QLD 4020', '04xx xxx xxx');
+  const tom = mk('Tom Nguyen', '', 'tom@example.com', '3 Banksia Ct\nSunnybank QLD 4109', '04xx xxx xxx');
   const L = (desc, qty, unit, price, gst = true) => blankLine({ desc, qty, unit, price, gst });
   const add = (type, o) => { const d = newDoc(type, o); delete d.isNew; return d; };
   const t = today();
