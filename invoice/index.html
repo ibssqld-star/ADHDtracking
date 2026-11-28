@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Docket">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.6/dist/umd/supabase.js"></script>
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Docket Invoicing</title>
@@ -1394,6 +1395,14 @@ body{background:radial-gradient(80% 45% at 50% 0%,rgba(190,40,200,.22),transpare
 .rcpt-txt span{font-size:12px;color:var(--ink-2)}
 .rcpt-amt{font:600 17px var(--f-display);font-variant-numeric:tabular-nums;text-align:right}
 .rcpt-warn{color:var(--warn);font-weight:700}
+/* sign-in and two-step sign-in */
+.auth{max-width:440px;margin:28px auto}
+.auth-card{padding-top:38px}
+.auth-form{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.auth-card>.btn.ghost{margin-top:10px;width:100%}
+.mfa-setup{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+.mfa-qr{width:200px;height:200px;background:#fff;padding:8px;margin:6px 0}
+.mfa-secret{font-family:monospace;word-break:break-all;user-select:all;color:var(--cy)}
 .rcpt-big{display:block;width:100%;max-height:320px;object-fit:contain;background:var(--muted-soft);margin-bottom:12px}
 .today-lvl{display:flex;flex-direction:column;gap:6px}
 .today-lvl .lvl-row{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
@@ -1478,6 +1487,7 @@ let S = load();
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast('That didn’t save, the storage is full. A smaller logo should fix it.'); }
+  cloudSaveSoon();
 }
 
 /* ---------- helpers ---------- */
@@ -1705,15 +1715,16 @@ function applyComfort() {
   if (S.settings.accent && !['neon', 'cyan'].includes(S.settings.accent)) r.setAttribute('data-accent', S.settings.accent); else r.removeAttribute('data-accent');
 }
 function route() {
+  const gate = authGate(); if (gate) path = gate;
   applyComfort();
   const parts = path.split('/').filter(Boolean);
   const view = parts[0] || 'home', id = parts[1] || '';
   if (current.view === 'edit' && current.id && !(view === 'edit' && id === current.id)) discardIfEmpty(current.id);
   if (view === 'edit' && !(current.view === 'edit' && current.id === id)) { const dd = getDoc(id); editStep = pendingStep ?? (dd && dd.clientId ? 1 : 0); pendingStep = null; clientQuery = ''; libGroup = null; }
   current = { view, id };
-  renderNav();
+  if (!gate) renderNav();
   const v = document.getElementById('view');
-  const r = { welcome: viewWelcome, home: viewHome, invoices: () => viewWork(id || null), quotes: () => viewWork('quotes'), clients: viewClients, client: viewClient, settings: viewSettings, receipts: viewReceipts, edit: viewEdit, view: viewDoc }[view] || viewHome;
+  const r = { welcome: viewWelcome, home: viewHome, invoices: () => viewWork(id || null), quotes: () => viewWork('quotes'), clients: viewClients, client: viewClient, settings: viewSettings, receipts: viewReceipts, signin: viewSignin, mfa: viewMfa, loading: viewLoading, edit: viewEdit, view: viewDoc }[view] || viewHome;
   v.innerHTML = r(id);
   if (view !== 'edit') window.scrollTo(0, 0);
   afterRender();
@@ -1722,6 +1733,7 @@ function route() {
 function afterRender() {
   playPendingFx();
   hydratePhotos();
+  if (/^\/mfa/.test(path)) { if (!mfaFilled) mfaFill(); } else mfaFilled = false;
   setupPager();
   setupClientPager();
   setupJobPager();
@@ -3545,11 +3557,156 @@ document.addEventListener('pointerdown', e => {
 }, { passive: true });
 
 
+/* ---------- sign-in, two-step sign-in (authenticator app) and cloud sync (Supabase) ---------- */
+const SB_URL = 'https://teqwgiybepjqwovqluex.supabase.co';
+const SB_KEY = 'sb_publishable_NokP3Jg9iaVQY3kp9mDAKg__CpKi0AD'; // publishable key: safe in the page; protection comes from the database rules
+const cloudOn = () => !!(window.supabase && typeof window.supabase.createClient === 'function');
+const sb = cloudOn() ? window.supabase.createClient(SB_URL, SB_KEY) : null;
+// 'off' = the sign-in library didn't load, so the app runs on this device only
+let authState = sb ? 'unknown' : 'off';
+let authMode = 'in', mfaFactorId = null, mfaFilled = false, cloudTimer = null;
+
+function authGate() {
+  if (!sb) return null;
+  if (authState === 'unknown') return '/loading';
+  if (authState === 'signed-out') return '/signin';
+  if (authState === 'mfa-challenge' || authState === 'mfa-enrol') return '/mfa';
+  if (/^\/(signin|mfa|loading)/.test(path)) return '/';
+  return null;
+}
+async function authCheck() {
+  const { data: sess } = await sb.auth.getSession();
+  if (!sess.session) return 'signed-out';
+  const { data: aal } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal && aal.currentLevel === 'aal2') return 'ok';
+  const { data: f } = await sb.auth.mfa.listFactors();
+  return (f?.totp || []).some(x => x.status === 'verified') ? 'mfa-challenge' : 'mfa-enrol';
+}
+async function cloudSaveNow() {
+  if (!sb || authState !== 'ok') return;
+  const { error } = await sb.from('businesses').upsert({ data: S }, { onConflict: 'owner_id' });
+  if (error) toast('Couldn’t sync just now. Your changes are safe on this device and will sync next time.');
+}
+function cloudSaveSoon() {
+  if (!sb || authState !== 'ok') return;
+  clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudSaveNow, 800);
+}
+async function pullRemote() {
+  // the cloud copy wins if it has anything in it; otherwise this device's data is uploaded
+  const { data, error } = await sb.from('businesses').select('data').maybeSingle();
+  if (error) return false;
+  if (data && data.data && Object.keys(data.data).length) {
+    S = migrate(data.data);
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full: the cloud copy is still safe */ }
+    return true;
+  }
+  await cloudSaveNow();
+  return false;
+}
+async function authSubmit(form) {
+  const msg = form.querySelector('#auth-msg'), btn = form.querySelector('button[type=submit]');
+  const email = form.email.value.trim(), password = form.password.value;
+  msg.textContent = ''; btn.disabled = true;
+  try {
+    if (authMode === 'up') {
+      const { data, error } = await sb.auth.signUp({ email, password });
+      if (error) throw error;
+      if (!data.session) { msg.textContent = 'Check your email to confirm your account, then sign in here.'; return; }
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    }
+    authState = await authCheck();
+    if (authState === 'ok') {
+      const pulled = await pullRemote();
+      go(pulled || S.docs.length || S.clients.length ? '/' : '/welcome');
+    } else go('/mfa');
+  } catch (err) {
+    msg.textContent = err && err.message ? err.message : 'That didn’t work. Check your email and password.';
+  } finally { btn.disabled = false; }
+}
+async function mfaFill() {
+  // runs once when the 2FA screen opens: sets up a new authenticator, or finds the existing one
+  mfaFilled = true;
+  const box = document.getElementById('mfa-setup');
+  try {
+    const { data: f } = await sb.auth.mfa.listFactors();
+    if (authState === 'mfa-enrol') {
+      for (const x of (f?.all || [])) if (x.status === 'unverified') await sb.auth.mfa.unenroll({ factorId: x.id });
+      const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Docket' });
+      if (error) throw error;
+      mfaFactorId = data.id;
+      if (box) box.innerHTML = `<p class="muted">Scan this code with Google Authenticator, Microsoft Authenticator or a similar app, then enter the 6-digit code below.</p>
+        <img class="mfa-qr" alt="Authenticator setup code" src="${esc(data.totp.qr_code)}">
+        <p class="muted small">Can’t scan it? Type this key into the app instead:</p><p class="mfa-secret">${esc(data.totp.secret)}</p>`;
+    } else {
+      mfaFactorId = ((f?.totp) || []).find(x => x.status === 'verified')?.id || null;
+      if (box) box.innerHTML = '<p class="muted">Enter the 6-digit code from your authenticator app.</p>';
+    }
+  } catch (err) {
+    if (box) box.innerHTML = '<p class="hint bad">Couldn’t start two-step sign-in. Sign out and try again.</p>';
+  }
+}
+async function mfaSubmit(form) {
+  const msg = form.querySelector('#auth-msg'), code = form.code.value.replace(/\s/g, '');
+  msg.textContent = '';
+  try {
+    if (!mfaFactorId) throw new Error('no factor');
+    const { data: ch, error: e1 } = await sb.auth.mfa.challenge({ factorId: mfaFactorId });
+    if (e1) throw e1;
+    const { error: e2 } = await sb.auth.mfa.verify({ factorId: mfaFactorId, challengeId: ch.id, code });
+    if (e2) throw e2;
+    authState = 'ok';
+    const pulled = await pullRemote();
+    go(pulled || S.docs.length || S.clients.length ? '/' : '/welcome');
+  } catch (err) {
+    msg.textContent = 'That code didn’t work. Check the 6 digits in your app and try again.';
+  }
+}
+function viewLoading() { return `<div class="auth"><p class="muted">Checking your sign-in…</p></div>`; }
+function viewSignin() {
+  const up = authMode === 'up';
+  return `<div class="auth"><section class="frame auth-card"><span class="tag">${up ? 'Create account' : 'Sign in'}</span>
+    <p class="muted">Your invoices, clients and receipts are private to you. A second step at sign-in keeps them safe.</p>
+    <form id="auth-form" class="auth-form">
+      <label class="f">Email<input class="inp" type="email" name="email" autocomplete="email" required></label>
+      <label class="f">Password<input class="inp" type="password" name="password" minlength="8" autocomplete="${up ? 'new-password' : 'current-password'}" required></label>
+      <p id="auth-msg" class="hint bad" role="alert"></p>
+      <button class="btn primary big" type="submit">${up ? 'Create account' : 'Sign in'}</button>
+    </form>
+    <button class="btn ghost" type="button" data-auth-toggle>${up ? 'I already have an account' : 'New here? Create an account'}</button>
+  </section></div>`;
+}
+function viewMfa() {
+  const enrol = authState === 'mfa-enrol';
+  return `<div class="auth"><section class="frame auth-card"><span class="tag">${enrol ? 'Set up two-step sign-in' : 'Two-step sign-in'}</span>
+    <div id="mfa-setup" class="mfa-setup"><p class="muted">Loading…</p></div>
+    <form id="mfa-form" class="auth-form">
+      <label class="f">6-digit code<input class="inp" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
+      <p id="auth-msg" class="hint bad" role="alert"></p>
+      <button class="btn primary big" type="submit">Confirm</button>
+    </form></section></div>`;
+}
+document.addEventListener('submit', e => {
+  if (e.target.id === 'auth-form') { e.preventDefault(); authSubmit(e.target); }
+  if (e.target.id === 'mfa-form') { e.preventDefault(); mfaSubmit(e.target); }
+});
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-auth-toggle]')) { authMode = authMode === 'in' ? 'up' : 'in'; route(); }
+});
+async function bootCloud() {
+  if (!sb) { route(); return; }
+  try {
+    authState = await authCheck();
+    if (authState === 'ok' && await pullRemote()) path = '/';
+  } catch (e) { authState = 'signed-out'; }
+  route();
+}
 let hasSaved = false;
 try { hasSaved = !!localStorage.getItem(KEY); } catch (e) { /* storage blocked */ }
 if (!hasSaved) { path = '/welcome'; S.settings.onboarded = false; }
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyFrames);
-route();
+bootCloud();
 </script>
 </body>
 </html>
